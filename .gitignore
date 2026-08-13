@@ -1,0 +1,20 @@
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Node / build artifacts
+node_modules/
+**/node_modules/
+**/dist/
+**/.next/
+**/.turbo/
+**/.cache/
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS files
+.DS_Store
+Thumbs.db

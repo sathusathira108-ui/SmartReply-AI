@@ -1,0 +1,124 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String       @id @default(uuid())
+  email        String       @unique
+  password     String
+  name         String
+  role         String       @default("ADMIN") // ADMIN, AGENT
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  
+  escalations  Escalation[] @relation("AssignedUser")
+  conversations Conversation[] @relation("AssignedAgent")
+}
+
+model Customer {
+  id                 String         @id @default(uuid())
+  name               String
+  phone              String         @unique
+  language           String         @default("en")
+  totalConversations Int            @default(0)
+  lastContact        DateTime       @default(now())
+  status             String         @default("ACTIVE") // ACTIVE, BLOCKED, VIP
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  conversations      Conversation[]
+  orders             Order[]
+  escalations        Escalation[]
+}
+
+model Conversation {
+  id               String       @id @default(uuid())
+  customerId       String
+  customer         Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  status           String       @default("OPEN") // OPEN, CLOSED, ASSIGNED
+  mode             String       @default("AI") // AI, HUMAN
+  detectedLanguage String       @default("en") // en, si, ta
+  lastIntent       String?
+  assignedUserId   String?
+  assignedUser     User?        @relation("AssignedAgent", fields: [assignedUserId], references: [id])
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  messages         Message[]
+  escalations      Escalation[]
+
+  @@index([customerId])
+}
+
+model Message {
+  id                String       @id @default(uuid())
+  conversationId    String
+  conversation      Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderType        String       // CUSTOMER, AI, AGENT, SYSTEM
+  content           String
+  whatsappMessageId String?      @unique
+  status            String       @default("SENT") // SENT, DELIVERED, READ, FAILED
+  createdAt         DateTime     @default(now())
+
+  @@index([conversationId])
+}
+
+model FAQ {
+  id        String   @id @default(uuid())
+  question  String
+  answer    String
+  category  String   @default("General")
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model KnowledgeBase {
+  id        String   @id @default(uuid())
+  title     String
+  content   String
+  category  String   @default("General")
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Order {
+  id                String    @id @default(uuid())
+  orderNumber       String    @unique
+  customerId        String
+  customer          Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  status            String    @default("PROCESSING") // PENDING, CONFIRMED, PROCESSING, SHIPPED, OUT_FOR_DELIVERY, DELIVERED, CANCELLED
+  total             Float
+  items             String    // JSON description or summary
+  shippingAddress   String?
+  estimatedDelivery String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([customerId])
+  @@index([orderNumber])
+}
+
+model Escalation {
+  id             String       @id @default(uuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  customerId     String
+  customer       Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  reason         String
+  priority       String       @default("MEDIUM") // LOW, MEDIUM, HIGH, URGENT
+  status         String       @default("OPEN") // OPEN, ASSIGNED, RESOLVED
+  assignedUserId String?
+  assignedUser   User?        @relation("AssignedUser", fields: [assignedUserId], references: [id])
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([conversationId])
+  @@index([customerId])
+}
