@@ -3,7 +3,7 @@ import axios from 'axios';
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:5000';
 
 export const api = axios.create({
-  baseURL: `${BACKEND_URL}/api`,
+  baseURL: `${BACKEND_URL.replace(/\/+$/, '')}/api`,
   headers: {
     'Content-Type': 'application/json',
   },

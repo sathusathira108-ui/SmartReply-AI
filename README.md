@@ -34,7 +34,7 @@
 
 - **Frontend**: Next.js 14, React 18, TypeScript, Tailwind CSS, Socket.IO Client, Lucide React.
 - **Backend**: Node.js, Express.js, TypeScript, Socket.IO, Prisma ORM, Zod, Helmet, CORS, Rate Limiters, Supertest, Jest.
-- **Database**: PostgreSQL (or SQLite local dev via Prisma ORM).
+- **Database**: Neon PostgreSQL via Prisma ORM; the committed SQLite file is retained as a legacy data backup.
 - **AI**: OpenAI GPT-4o-mini API + Controlled RAG Engine.
 - **Messaging**: Meta WhatsApp Business Cloud API.
 
@@ -46,8 +46,10 @@
 SmartReply AI/
 ├── backend/
 │   ├── prisma/
-│   │   ├── schema.prisma         # Prisma Models (User, Customer, Conversation, Message, FAQ, Order, etc.)
-│   │   └── seed.ts               # Database Seed Script
+│   │   ├── migrations/           # PostgreSQL baseline migration
+│   │   ├── schema.prisma         # PostgreSQL Prisma models
+│   │   ├── seed.ts               # Non-destructive, idempotent demo seed
+│   │   └── import-sqlite.ts      # One-time read-only SQLite to Neon import
 │   ├── src/
 │   │   ├── ai/                   # Language, Intent, Knowledge Retriever & Response Generator
 │   │   ├── config/               # DB & Env Configurations
@@ -76,53 +78,120 @@ SmartReply AI/
 
 ---
 
-## 🚀 Quick Start & Installation
+## Neon PostgreSQL Setup
+
+The backend uses Prisma 5.22 with PostgreSQL. `DATABASE_URL` is the Neon pooled
+connection for application queries; `DIRECT_URL` is the unpooled connection
+Prisma uses for schema migrations. SQLite is retained only as the read-only
+source backup at `backend/prisma/dev.db`.
+
+1. In the Neon Console, select the **Smart AI** project, the **production**
+   branch, and the `neondb` database.
+2. Select **Connect** and copy the pooled connection string for
+   `DATABASE_URL`. It uses Neon’s pooler hostname.
+3. Turn off the connection-pooling option in the same Connect dialog and copy
+   the direct connection string for `DIRECT_URL`.
+4. If `backend/.env` does not exist, create it from the root `.env.example`.
+   If it already exists, preserve it and update only `DATABASE_URL` and
+   `DIRECT_URL` with the actual Neon connection strings. Keep the existing
+   backend JWT, AI provider, and WhatsApp values. Never put database URLs or
+   backend secrets in a frontend environment file.
+5. Use a URL-encoded password if it contains reserved URL characters. Both
+   URLs should include `sslmode=require`.
+
+```env
+DATABASE_URL="paste-your-Neon-pooled-URL-here"
+DIRECT_URL="paste-your-Neon-direct-URL-here"
+```
+
+There is no Prisma migration history in this repository yet. The initial
+migration under `backend/prisma/migrations` is a PostgreSQL baseline generated
+from the existing Prisma schema. On a **new, empty** Neon database, apply it
+with `npm run prisma:deploy`. If the Neon database already contains tables,
+first compare its schema to `schema.prisma` from `backend`:
+
+```powershell
+npx prisma migrate diff --from-url "$env:DIRECT_URL" --to-schema-datamodel prisma/schema.prisma --exit-code
+```
+
+Only when that diff confirms the existing schema matches, mark the baseline
+applied with `npx prisma migrate resolve --applied 20261115212100_init`.
+This records the baseline without executing its `CREATE TABLE` statements.
+Do not run `prisma db push` against an existing database or use a reset
+command.
+
+The SQLite backup currently contains rows across all eight Prisma models. To
+copy them while preserving IDs, timestamps, and relationships, apply the
+baseline to an empty Neon database and run `npm run prisma:import-sqlite`.
+The importer opens `dev.db` read-only and performs the import in one
+transaction. It refuses to run if Neon already contains application records;
+it never deletes or overwrites records. Keep the SQLite file as a backup.
+
+## Quick Start
 
 ### Prerequisites
 
-- Node.js (v18.x or v20.x recommended)
-- npm or yarn
+- Node.js 20 or newer and npm
+- Neon PostgreSQL pooled and direct connection strings
 
-### 1. Clone & Setup Backend
+### 1. Configure and start the backend
 
-```bash
+```powershell
 cd backend
 npm install
-```
-
-Copy environment variables:
-
-```bash
-cp ../.env.example .env
-```
-
-Generate Prisma Client & Seed Database:
-
-```bash
-npx prisma generate
-npx prisma db push
+if (!(Test-Path .env)) { Copy-Item ..\.env.example .env }
+# Update only DATABASE_URL and DIRECT_URL in .env; preserve the other values.
+npm run prisma:generate
+npm run prisma:deploy
+npm run prisma:import-sqlite
 npm run prisma:seed
-```
-
-Start Backend Server:
-
-```bash
 npm run dev
 ```
 
-The backend server will run on `http://localhost:5000`.
+The importer is optional if you intentionally do not want the local SQLite
+demo data. Seed is idempotent and only creates missing demo rows and accounts;
+it does not clear or reset the database. Existing admin/agent passwords are
+not overwritten by seeding.
 
-### 2. Setup Frontend
+### 2. Configure and start the frontend
 
-Open a new terminal window:
-
-```bash
+```powershell
 cd frontend
 npm install
+# Optionally copy .env.example to .env.local and set NEXT_PUBLIC_BACKEND_URL.
 npm run dev
 ```
 
-The Next.js dashboard will run on `http://localhost:3000`.
+The dashboard runs at `http://localhost:3000`, the API at
+`http://localhost:5000`, and the database health check at
+`http://localhost:5000/health/db`.
+
+### Database troubleshooting
+
+- Backend startup explicitly requires `DATABASE_URL`, `DIRECT_URL`, and
+  `JWT_SECRET`; it does not fall back to SQLite.
+- `DATABASE_URL` should be the pooled Neon URL; `DIRECT_URL` should be the
+  direct/unpooled URL. Verify the selected Neon branch and database, network
+  access, password URL-encoding, and `sslmode=require`.
+- Run `npm run prisma:status` to inspect migration state. If the baseline
+  tables already exist, do not deploy the initial migration over them; verify
+  the schema and baseline it as described above.
+- Check `/health/db` for a database connection status. The backend logs a
+  startup error and does not listen if it cannot connect.
+- `dev.db` is a backup and must not be deleted to repair Neon.
+
+### Authentication troubleshooting
+
+- Confirm the backend is listening on port 5000 and
+  `frontend/.env.local` has the correct `NEXT_PUBLIC_BACKEND_URL` if the
+  backend is hosted elsewhere.
+- Confirm `/health/db` is connected, then run `npm run prisma:seed` to create
+  missing demo accounts. Seeding does not reset existing users or passwords.
+- A `401` means the email/password do not match the stored account; a `400`
+  means the email or password input is invalid. A network error usually means
+  the frontend cannot reach the backend.
+- The dashboard validates the JWT against `/api/auth/me` and redirects
+  unauthenticated users to `/login`; navigation alone does not grant access.
 
 ---
 

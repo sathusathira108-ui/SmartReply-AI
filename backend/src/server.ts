@@ -1,7 +1,8 @@
 import http from 'http';
 import { Server as SocketIOServer } from 'socket.io';
 import app from './app';
-import { env } from './config/env';
+import { env, validateEnvironment } from './config/env';
+import { prisma } from './config/db';
 import { logger } from './utils/logger';
 import { initSocket } from './services/socketService';
 
@@ -18,23 +19,39 @@ initSocket(io);
 
 const PORT = env.PORT;
 
-server.listen(PORT, () => {
-  logger.info(`🚀 SmartReply AI Backend server listening on port ${PORT}`);
-  logger.info(`🔗 Health check: http://localhost:${PORT}/health`);
-  logger.info(`💬 Webhook endpoint: http://localhost:${PORT}/api/webhooks/whatsapp`);
-  if (env.NODE_ENV === 'development') {
-    logger.info(`⚡ Dev Simulator active: http://localhost:${PORT}/api/dev/simulate-message`);
+const startServer = async () => {
+  try {
+    validateEnvironment();
+    await prisma.$connect();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown database startup error';
+    logger.error(`Backend startup failed: ${message}`);
+    await prisma.$disconnect();
+    process.exitCode = 1;
+    return;
   }
 
-  // Log configuration status (without printing secret values)
-  logger.info('\n📋 Configuration Status:');
-  logger.info(`   NODE_ENV: ${env.NODE_ENV}`);
-  logger.info(`   OPENAI_API_KEY: ${env.OPENAI_API_KEY ? '✅ Configured' : '❌ NOT configured'}`);
-  logger.info(`   OPENAI_BASE_URL: ${env.OPENAI_BASE_URL || '❌ NOT configured (using default)'}`);
-  logger.info(`   OPENAI_MODEL: ${env.OPENAI_MODEL || 'N/A'}`);
-  logger.info(`   WHATSAPP_ACCESS_TOKEN: ${env.WHATSAPP_ACCESS_TOKEN ? '✅ Configured' : '❌ NOT configured'}`);
-  logger.info(`   WHATSAPP_PHONE_NUMBER_ID: ${env.WHATSAPP_PHONE_NUMBER_ID || '❌ NOT configured'}`);
-  logger.info(`   WHATSAPP_BUSINESS_ACCOUNT_ID: ${env.WHATSAPP_BUSINESS_ACCOUNT_ID || '❌ NOT configured'}`);
-  logger.info(`   DATABASE_URL: ${env.DATABASE_URL ? '✅ Configured' : '❌ NOT configured'}`);
-  logger.info('');
-});
+  server.listen(PORT, () => {
+    logger.info(`SmartReply AI Backend server listening on port ${PORT}`);
+    logger.info(`Health check: http://localhost:${PORT}/health`);
+    logger.info(`Database health check: http://localhost:${PORT}/health/db`);
+    logger.info(`Webhook endpoint: http://localhost:${PORT}/api/webhooks/whatsapp`);
+    if (env.NODE_ENV === 'development') {
+      logger.info(`Dev Simulator active: http://localhost:${PORT}/api/dev/simulate-message`);
+    }
+    logger.info(`OPENAI_API_KEY: ${env.OPENAI_API_KEY ? 'configured' : 'not configured'}`);
+    logger.info(`WHATSAPP_ACCESS_TOKEN: ${env.WHATSAPP_ACCESS_TOKEN ? 'configured' : 'not configured'}`);
+  });
+};
+
+const shutdown = () => {
+  server.close(async () => {
+    await prisma.$disconnect();
+    logger.info('Backend server stopped and database connection closed.');
+  });
+};
+
+process.once('SIGINT', shutdown);
+process.once('SIGTERM', shutdown);
+
+void startServer();

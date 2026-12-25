@@ -60,7 +60,7 @@ export const getIntegrationStatus = async (req: AuthenticatedRequest, res: Respo
   if (hasAccessToken && hasPhoneId && hasBusinessAccountId) {
     try {
       // Perform an actual Meta API interaction check
-      const url = `https://graph.facebook.com/v18.0/${env.WHATSAPP_PHONE_NUMBER_ID}`;
+      const url = `https://graph.facebook.com/v25.0/${env.WHATSAPP_PHONE_NUMBER_ID}/messages`;
       await axios.get(url, {
         headers: { Authorization: `Bearer ${env.WHATSAPP_ACCESS_TOKEN}` },
         timeout: 3000,

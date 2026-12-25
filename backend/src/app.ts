@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import { env } from './config/env';
+import { prisma } from './config/db';
 import { errorHandler } from './middleware/errorMiddleware';
 import { apiRateLimiter } from './middleware/rateLimiter';
 
@@ -47,6 +48,19 @@ app.get('/health', (req, res) => {
     env: env.NODE_ENV,
     timestamp: new Date().toISOString(),
   });
+});
+
+app.get('/health/db', async (req, res) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    return res.json({ status: 'connected', database: 'postgresql' });
+  } catch {
+    return res.status(503).json({
+      status: 'unavailable',
+      database: 'postgresql',
+      error: 'Database connection failed. Check DATABASE_URL and DIRECT_URL.',
+    });
+  }
 });
 
 // API Routes

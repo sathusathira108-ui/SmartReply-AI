@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import axios from 'axios';
 import { Bot, Lock, Mail, ArrowRight, ShieldCheck } from 'lucide-react';
 import { api } from '../../../services/api';
 import { useAuth } from '../../../context/AuthContext';
@@ -24,8 +25,17 @@ export default function LoginPage() {
       const res = await api.post('/auth/login', { email, password });
       login(res.data.token, res.data.user);
       router.push('/');
-    } catch (err: any) {
-      setError(err.response?.data?.error || 'Invalid credentials.');
+    } catch (err) {
+      if (axios.isAxiosError<{ error?: string }>(err)) {
+        setError(
+          err.response?.data?.error ||
+            (err.code === 'ERR_NETWORK'
+              ? 'Unable to reach the backend. Check that the backend is running and NEXT_PUBLIC_BACKEND_URL is correct.'
+              : 'Unable to sign in. Please try again.')
+        );
+      } else {
+        setError('Unable to sign in. Please try again.');
+      }
     } finally {
       setLoading(false);
     }
